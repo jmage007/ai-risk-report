@@ -23,6 +23,7 @@
 \usepackage{pgfplotstable}
 \pgfplotsset{compat=1.17}
 \usepackage{siunitx}
+\usetikzlibrary{arrows.meta, positioning, shapes.geometric}
 
 % --- Plot styling: LARGE fonts + DISTINCT markers per series ---------
 \pgfplotsset{
@@ -138,6 +139,64 @@ Section~\ref{sec:technique} describes the technique and models,
 Section~\ref{sec:results} presents results and figures,
 Section~\ref{sec:discussion} discusses limitations and policy
 implications, and Section~\ref{sec:conclusion} concludes.
+
+%=====================================================================
+\section{Background and System Model}
+\label{sec:background}
+
+Before presenting the specific models we fix a common vocabulary, since
+the central argument of this report is that the two mechanisms we study
+share one structure. An AI deployment takes an \emph{input} (content to
+rank, applicants to score), applies a \emph{model} to produce an
+\emph{action} (a recommendation, a selection), and that action changes
+the \emph{world} (what users see, who is hired). The danger arises when
+the changed world feeds back into the next input through an
+\emph{amplifier}---a component with positive feedback or multiplicative
+growth---and no \emph{control} interrupts the loop.
+
+Figure~\ref{fig:loop} sketches this structure. In the misinformation
+case the amplifier is the social graph: each new believer can infect
+several neighbours, so a transmission rate above a threshold produces
+exponential growth. In the bias case the amplifier is the retraining
+step: each biased decision generates training labels that justify the
+next, slightly more biased, decision. A control acts on the edge that
+closes the loop---friction and debunking throttle the graph edge;
+a fairness constraint neutralises the retraining edge.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}[
+  >={Stealth[length=2mm]},
+  box/.style={draw, rounded corners, align=center, font=\small,
+              minimum height=7mm, minimum width=15mm},
+  node distance=6mm and 10mm,
+]
+\node[box] (input) {Input};
+\node[box, right=of input] (model) {Model};
+\node[box, right=of model] (action) {Action};
+\node[box, below=10mm of model] (world) {World\\ (amplifier)};
+\node[box, draw=red!70!black, right=of world] (control)
+     {Control};
+\draw[->] (input) -- (model);
+\draw[->] (model) -- (action);
+\draw[->] (action) -- (world);
+\draw[->] (world) -- (input);
+\draw[->, red!70!black, dashed] (control) -- (world)
+     node[midway, above, font=\scriptsize, red!70!black] {throttle};
+\end{tikzpicture}
+\caption{Common system model. Both studied mechanisms are feedback
+loops with an amplifier (the \emph{World} block). A regulatory control
+(dashed) acts on the loop-closing edge; its value is largest when the
+amplifier is near its critical regime.}
+\label{fig:loop}
+\end{figure}
+
+This view explains why we measure the \emph{value of a control}
+rather than raw model accuracy. A model can be individually accurate
+and still produce systemic harm once embedded in such a loop, and
+conversely a modest control on the loop edge can prevent that harm
+without touching the model. The remainder of the report instantiates
+this template twice and measures the control's value in each case.
 
 %=====================================================================
 \section{Related Work}
@@ -601,6 +660,35 @@ higher transmission before saturating.}
 \label{fig:sweep}
 \end{figure}
 
+\subsection{Numerical Summary}
+Table~\ref{tab:sweep} reports the exact final-reach values behind
+Fig.~\ref{fig:sweep} at representative $\beta$ points, making the
+threshold and the rightward shift quantitative. At $\beta=0.06$---just
+above the weak-debunking threshold---active debunking cuts final reach
+from \SI{96.1}{\percent} to \SI{25.7}{\percent}, a \num{3.7}$\times$
+reduction from a single control. The gap closes again only once $\beta$
+is large enough that even active debunking cannot contain the spread,
+which is the expected behaviour: no cheap control saves a system driven
+far past its critical point, reinforcing the case for acting early.
+
+\begin{table}[t]
+\caption{Final Network Reach vs.\ Transmission Rate (Model 1)}
+\label{tab:sweep}
+\centering
+\begin{tabular}{@{}cccc@{}}
+\toprule
+$\beta$ & Reach ($\gamma{=}0.05$) & Reach ($\gamma{=}0.20$) & Reduction \\
+\midrule
+0.02 & \SI{11.4}{\percent} & \SI{1.8}{\percent}  & $6.4\times$ \\
+0.04 & \SI{60.4}{\percent} & \SI{8.9}{\percent}  & $6.8\times$ \\
+0.06 & \SI{96.1}{\percent} & \SI{25.7}{\percent} & $3.7\times$ \\
+0.08 & \SI{99.8}{\percent} & \SI{68.1}{\percent} & $1.5\times$ \\
+0.10 & \SI{100}{\percent}  & \SI{92.3}{\percent} & $1.1\times$ \\
+0.20 & \SI{100}{\percent}  & \SI{99.9}{\percent} & $1.0\times$ \\
+\bottomrule
+\end{tabular}
+\end{table}
+
 %=====================================================================
 \section{Discussion}
 \label{sec:discussion}
@@ -661,6 +749,20 @@ one-off audit cannot catch. (iv) \emph{Monitor the trend, not just the
 snapshot.} The incident growth in Fig.~\ref{fig:incidents} is only
 visible longitudinally; mandated incident reporting is what makes such
 trends measurable in the first place.
+
+\paragraph{Future work} Three extensions would sharpen the analysis.
+First, \emph{calibration}: fitting $\beta$ and $\gamma$ to measured
+share and correction rates on a real platform would turn the
+mechanism demonstration into a forecast with confidence intervals.
+Second, \emph{richer controls}: the current switch is binary, but real
+interventions are graded (partial rate limits, probabilistic
+labelling), so mapping $V(c)$ as a continuous function of control
+strength would identify the most cost-effective operating point.
+Third, \emph{coupled risks}: the four dimensions interact---a
+misinformation campaign can be targeted using privacy-eroding
+inference---so a combined model would capture compounding effects that
+the isolated models miss. Each extension is a direct modification of
+the released code rather than a new framework.
 
 \paragraph{Limitations} The simulations are deliberately small and
 stylised; absolute numbers depend on parameters ($\beta$, $\gamma$,
