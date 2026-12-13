@@ -19,9 +19,10 @@ ai-risk-report/
 │       ├── bias.csv
 │       └── incidents.csv
 └── code/                      <- the "coding" submission (stdlib-only Python)
-    ├── sim_misinformation.py  <- Model 1: misinformation cascade  -> Fig. 1
-    ├── sim_bias_feedback.py   <- Model 2: bias feedback loop       -> Fig. 2
-    └── analyze_incidents.py   <- incident-trend analysis           -> Fig. 3
+    ├── sim_misinformation.py  <- Model 1: misinformation cascade  -> Figs. 1, 2
+    ├── sim_bias_feedback.py   <- Model 2: bias feedback loop       -> Fig. 3
+    ├── analyze_incidents.py   <- incident-trend analysis           -> Fig. 4
+    └── sweep_beta.py          <- Model 1 sensitivity sweep         -> Fig. 5
 ```
 
 ## How to reproduce
@@ -33,6 +34,7 @@ cd code
 python3 sim_misinformation.py
 python3 sim_bias_feedback.py
 python3 analyze_incidents.py
+python3 sweep_beta.py
 ```
 
 Each script prints its headline numbers and writes a CSV into
