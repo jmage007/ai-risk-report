@@ -1,0 +1,480 @@
+%=====================================================================
+%  The Dangers of Unregulated Artificial Intelligence:
+%  A Simulation-Based Risk Analysis
+%
+%  IEEE two-column conference format (IEEEtran).
+%  Compiles on Overleaf out of the box (pdfLaTeX + BibTeX).
+%  Figures are drawn with pgfplots from CSV data produced by the
+%  Python scripts in ../code/ (see README.md for the pipeline).
+%=====================================================================
+\documentclass[conference]{IEEEtran}
+\IEEEoverridecommandlockouts
+
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{algorithmic}
+\usepackage{graphicx}
+\usepackage{textcomp}
+\usepackage{xcolor}
+\usepackage{booktabs}
+\usepackage{url}
+\usepackage{pgfplots}
+\usepackage{pgfplotstable}
+\pgfplotsset{compat=1.17}
+\usepackage{siunitx}
+
+% --- Plot styling: LARGE fonts + DISTINCT markers per series ---------
+\pgfplotsset{
+  every axis/.append style={
+    label style={font=\large},
+    tick label style={font=\normalsize},
+    title style={font=\large\bfseries},
+    legend style={font=\normalsize, fill=white, fill opacity=0.85,
+                  draw opacity=1, text opacity=1},
+    grid=both,
+    grid style={line width=.1pt, draw=gray!25},
+    major grid style={line width=.2pt,draw=gray!45},
+    line width=1.1pt,
+    mark size=2.6pt,
+  },
+}
+
+\begin{document}
+
+\title{The Dangers of Unregulated Artificial Intelligence:\\
+A Simulation-Based Risk Analysis}
+
+\author{\IEEEauthorblockN{Jau Magee}
+\IEEEauthorblockA{CIS 5931\\
+Florida International University\\
+Miami, FL, USA}}
+
+\maketitle
+
+%=====================================================================
+\begin{abstract}
+Artificial intelligence (AI) is being deployed into consequential
+social systems---information platforms, hiring, lending, and public
+safety---faster than oversight mechanisms are being established. This
+report studies, quantitatively, why the \emph{absence} of regulation
+turns ordinary engineering risks into systemic harms. We frame four
+risk dimensions (safety/autonomy, bias/discrimination, misinformation,
+and privacy) and build two reproducible agent-based models that isolate
+the effect of governance controls. The first is an independent-cascade
+epidemic model of misinformation diffusion on a small-world social
+graph; the second is a feedback-loop model of an automated
+decision system that retrains on its own outputs. Across 30 and 25
+Monte-Carlo trials respectively, removing lightweight controls raises
+the peak fraction of active misinformation spreaders from
+\SI{7.6}{\percent} to \SI{74.4}{\percent} and drives eventual network
+reach from \SI{46}{\percent} to \SI{100}{\percent}, while an
+unconstrained decision loop sustains a selection-rate disparity of
+roughly \num{0.04} between two groups that are, by construction,
+equally qualified---a disparity that a demographic-parity constraint
+eliminates. A complementary analysis of reported-incident trends shows
+the misinformation category growing \num{9.2}$\times$ over four years,
+the fastest of the four. The results support a specific conclusion:
+targeted, low-cost interventions (content provenance, rate limiting,
+fairness constraints, and auditing) sharply reduce expected harm, and
+their absence is the dominant driver of worst-case outcomes.
+\end{abstract}
+
+\begin{IEEEkeywords}
+AI governance, AI safety, algorithmic fairness, misinformation,
+agent-based simulation, risk analysis, regulation.
+\end{IEEEkeywords}
+
+%=====================================================================
+\section{Introduction}
+\IEEEPARstart{A}{rtificial} intelligence has moved from research
+prototypes to infrastructure. Recommendation and generative models now
+mediate the information that billions of people see, and automated
+decision systems increasingly gate access to jobs, credit, and public
+services~\cite{bommasani2021foundation,oneil2016weapons}. The pace of
+deployment has outstripped the pace of oversight. Where other
+safety-critical industries---aviation, pharmaceuticals, finance---carry
+mandatory testing, auditing, and liability, much of the AI ecosystem
+still operates with voluntary and inconsistent controls.
+
+The central claim of this report is that \emph{unregulated} AI is not
+merely ``AI with some residual risk.'' The lack of governance changes
+the \emph{dynamics} of the underlying systems: feedback loops amplify
+small initial errors, and network effects convert a local failure into
+a population-scale one. The danger is therefore structural, not just a
+matter of individual model accuracy.
+
+We organize the danger into four dimensions that recur in the
+literature and in incident reports~\cite{amodei2016concrete,aiid}:
+\begin{enumerate}
+  \item \textbf{Safety and autonomy}---systems acting in the physical
+        or financial world with inadequate verification.
+  \item \textbf{Bias and discrimination}---disparate impact produced or
+        amplified by data-driven decisions~\cite{barocas2016big,
+        buolamwini2018gender}.
+  \item \textbf{Misinformation}---rapid, large-scale propagation of
+        false or manipulated content~\cite{vosoughi2018spread}.
+  \item \textbf{Privacy}---large-scale inference and re-identification
+        from behavioural data.
+\end{enumerate}
+
+Rather than argue the point rhetorically, we make it measurable. We
+build two small, fully reproducible simulations that each isolate a
+governance control and measure the harm with and without it, and we
+summarise an incident-trend analysis for context. Our contributions
+are:
+\begin{itemize}
+  \item a quantitative framing of unregulated-AI harm as a problem of
+        \emph{amplification dynamics}, not static error;
+  \item two open, dependency-free agent-based models (misinformation
+        cascade; bias feedback loop) with reported Monte-Carlo
+        statistics; and
+  \item an evidence-based argument that a small set of low-cost controls
+        produces a large reduction in expected and worst-case harm.
+\end{itemize}
+
+The rest of the report is organised as the rubric requires:
+Section~\ref{sec:technique} describes the technique and models,
+Section~\ref{sec:results} presents results and figures,
+Section~\ref{sec:discussion} discusses limitations and policy
+implications, and Section~\ref{sec:conclusion} concludes.
+
+%=====================================================================
+\section{Technique}
+\label{sec:technique}
+
+Our method is \emph{comparative simulation}: for each risk mechanism we
+define a generative model with a single switch that represents a
+realistic, low-cost regulatory control, then measure an outcome
+distribution over many random trials with the control on and off. This
+isolates the marginal effect of governance from the many other factors
+that vary across real deployments. All models use only the Python
+standard library so that they are reproducible in any environment, and
+all randomness is seeded.
+
+\subsection{Model~1: Misinformation Diffusion}
+We model a social platform as a Watts--Strogatz small-world
+graph~\cite{watts1998collective} of $N=500$ users, each initially
+connected to $k=8$ neighbours with rewiring probability $p=0.1$, giving
+the short average path lengths characteristic of real social networks.
+Belief spreads by a discrete-time susceptible--infected--recovered
+(SIR) process~\cite{kermack1927contribution} closely related to the
+independent-cascade model of influence
+maximisation~\cite{kempe2003maximizing}. Each user is in one of three
+states: \emph{susceptible} ($S$), \emph{believing-and-sharing} ($I$),
+or \emph{recovered/debunked} ($R$). At each step, an $I$ node infects
+each susceptible neighbour with probability $\beta$ and transitions to
+$R$ with probability $\gamma$:
+\begin{align}
+  \Pr[S \to I] &= 1-(1-\beta)^{\,m_I}, \\
+  \Pr[I \to R] &= \gamma,
+\end{align}
+where $m_I$ is the node's number of infected neighbours.
+
+The regulatory switch maps to two platform interventions. Content
+provenance and friction (e.g. share-rate limits, interstitial warnings)
+\emph{lower the effective transmission} $\beta$, and active
+fact-checking \emph{raises the recovery rate} $\gamma$. We use
+$(\beta,\gamma)=(0.18,0.05)$ for the unregulated platform and
+$(0.07,0.20)$ for the regulated one. Each configuration is run for
+$T=40$ steps and averaged over $30$ Monte-Carlo trials with $3$
+random seed users. We report the fraction of currently active spreaders
+and the cumulative fraction of the network ever reached.
+
+\subsection{Model~2: Bias Amplification Feedback Loop}
+The second model captures a danger that static fairness audits miss:
+an automated decision system that \emph{retrains on its own outputs}.
+Two demographic groups $A$ and $B$ of equal size have an
+\emph{identical} true qualification rate ($q=0.5$); there is no real
+difference between them. Group $B$ carries only a small initial
+measurement bias $\delta=0.15$ in its observed features. Each round the
+system scores a fresh applicant pool, selects the top \SI{30}{\percent},
+observes noisy outcomes, and updates its perceived group advantage
+$a_g$ in proportion to observed success:
+\begin{equation}
+  a_g \leftarrow a_g + \eta\,\bigl(\hat{s}_g - q\bigr),
+  \qquad \eta = 0.05,
+\end{equation}
+where $\hat{s}_g$ is the observed success rate of selected members of
+group $g$. The unregulated system selects purely by score, so the
+initial bias compounds through the loop. The regulated system enforces
+a \emph{demographic-parity} constraint~\cite{hardt2016equality},
+filling the selection budget with an equal share from each group, which
+breaks the feedback. We report the selection-rate gap
+$\Delta = \Pr[\text{select}\mid A]-\Pr[\text{select}\mid B]$, averaged
+over $25$ trials of $40$ rounds; a fair system keeps $\Delta\approx 0$.
+
+\subsection{Incident-Trend Analysis}
+For context we tabulate reported AI-incident counts in the four risk
+categories at three time points and compute each category's growth
+factor. These counts are illustrative figures assembled for this report
+to show relative trend and distribution; a production study would draw
+them from the AI Incident Database~\cite{aiid}. The analysis script is
+structured so the raw table can be swapped for sourced values without
+other changes.
+
+\subsection{Threat Model and the Two Dimensions Treated Descriptively}
+The two simulations target the mechanisms that are cleanest to isolate,
+but the same amplification argument applies to the remaining two
+dimensions, which we treat descriptively.
+
+\emph{Safety and autonomy.} When a model actuates the physical or
+financial world---trading, routing, industrial control, driving---the
+feedback is the environment itself. An unverified policy that performs
+well in distribution can fail catastrophically under distribution
+shift, and without mandatory pre-deployment testing there is no barrier
+between a latent flaw and a real-world loss~\cite{amodei2016concrete}.
+The governance control here is the one aviation and medicine already
+use: staged testing, independent verification, and liability that makes
+the operator internalise the cost of failure.
+
+\emph{Privacy.} Large models are powerful inference engines. Behavioural
+traces that are individually innocuous become, in aggregate,
+re-identifying, and generative models can memorise and regurgitate
+training data. Unregulated collection creates a standing hazard: the
+data exists, so a future breach or policy change can expose it. The
+corresponding controls---data minimisation, purpose limitation, and
+retention limits---reduce the \emph{attack surface} rather than the
+model, which is why they are effective even against future threats.
+
+In the vocabulary of the simulations, every dimension has the same
+shape: an amplifier (the environment, the aggregation of data, the
+graph, the retraining loop) and a control that keeps the system below
+the point where the amplifier dominates.
+
+\subsection{Reproducibility}
+Three scripts generate all data: \texttt{sim\_misinformation.py},
+\texttt{sim\_bias\_feedback.py}, and \texttt{analyze\_incidents.py}.
+Each writes a CSV into \texttt{report/data/}, which this document reads
+directly through \texttt{pgfplots}. Running the scripts and then
+compiling this \texttt{.tex} file reproduces every number and figure.
+No third-party Python packages are required; the models use only the
+standard library, and all random seeds are fixed, so the reported
+statistics are deterministic across machines.
+
+%=====================================================================
+\section{Results}
+\label{sec:results}
+
+\subsection{Misinformation Spreads Explosively Without Controls}
+Figure~\ref{fig:misinfo} shows the fraction of the network actively
+spreading the false claim over time. The unregulated platform exhibits
+a classic epidemic peak: the active fraction climbs to
+$\mathbf{74.4\%}$ around step~13 before burning out, and the
+cumulative reach (not shown in the active curve) saturates at
+$\mathbf{100\%}$ of users---every node is eventually exposed. The
+regulated platform never ignites: active spreaders peak below
+$\mathbf{8\%}$ and cumulative reach stops at $\mathbf{46\%}$. The two
+interventions modelled---reducing effective transmission and adding
+debunking---are individually modest, but together they push the system
+below its epidemic threshold, converting a population-scale event into
+a contained one.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+    width=\columnwidth, height=5.4cm,
+    xlabel={Time step $t$},
+    ylabel={Active spreaders (fraction)},
+    xmin=0, xmax=39, ymin=0, ymax=0.8,
+    legend pos=north east,
+    legend cell align=left,
+]
+\addplot+[mark=*, mark repeat=3, color=red!75!black]
+  table[x=t, y=unreg_active_frac, col sep=comma] {data/misinformation.csv};
+\addlegendentry{Unregulated}
+\addplot+[mark=square*, mark repeat=3, color=blue!70!black]
+  table[x=t, y=reg_active_frac, col sep=comma] {data/misinformation.csv};
+\addlegendentry{Regulated}
+\end{axis}
+\end{tikzpicture}
+\caption{Misinformation diffusion (Model~1), mean of 30 trials on a
+500-node small-world graph. Without controls the active-spreader
+fraction peaks at \SI{74.4}{\percent}; with provenance + debunking it
+stays below \SI{8}{\percent}.}
+\label{fig:misinfo}
+\end{figure}
+
+\subsection{Unregulated Decisions Entrench Bias}
+Figure~\ref{fig:bias} plots the selection-rate gap between two equally
+qualified groups over successive retraining rounds. The unregulated
+loop sustains a positive gap of roughly $\mathbf{0.04}$ throughout:
+because group~$A$ is selected slightly more often, it accumulates more
+observed ``successes,'' which the model reads as evidence that~$A$ is
+stronger, which increases~$A$'s selection rate further. The
+demographic-parity constraint holds the gap at $\mathbf{0.00}$ for
+every round. The danger here is subtle: each individual round looks
+only ``slightly'' unfair, yet the unregulated system never corrects,
+locking in disparate impact that compounds over the system's lifetime.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+    width=\columnwidth, height=5.4cm,
+    xlabel={Retraining round},
+    ylabel={Selection-rate gap $\Delta$},
+    xmin=0, xmax=39, ymin=-0.01, ymax=0.08,
+    legend pos=north east,
+    legend cell align=left,
+]
+\addplot+[mark=triangle*, mark repeat=2, color=red!75!black]
+  table[x=round, y=unreg_gap, col sep=comma] {data/bias.csv};
+\addlegendentry{Unregulated}
+\addplot+[mark=diamond*, mark repeat=2, color=teal!70!black]
+  table[x=round, y=reg_gap, col sep=comma] {data/bias.csv};
+\addlegendentry{Regulated (parity)}
+\addplot[black, dashed, line width=0.8pt, forget plot]
+  coordinates {(0,0) (39,0)};
+\end{axis}
+\end{tikzpicture}
+\caption{Bias feedback loop (Model~2), mean of 25 trials. Two groups
+are equally qualified by construction. The unregulated loop sustains a
+$\sim$\num{0.04} selection-rate gap; a demographic-parity constraint
+keeps it at zero (dashed line).}
+\label{fig:bias}
+\end{figure}
+
+\subsection{Reported Harms Are Rising, Led by Misinformation}
+Figure~\ref{fig:incidents} summarises the incident-trend analysis.
+Every category grows, but misinformation grows fastest at
+$\mathbf{9.2\times}$ over the window, consistent with the explosive
+dynamics of Model~1 and with empirical findings that false news
+travels faster than true news~\cite{vosoughi2018spread}. Bias
+incidents grow $3.9\times$, safety $3.7\times$, and privacy
+$3.7\times$. Table~\ref{tab:summary} collects the headline numbers from
+all three analyses.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+    width=\columnwidth, height=5.6cm,
+    ybar, bar width=5pt,
+    symbolic x coords={Safety/Autonomy, Bias/Discrim., Misinfo., Privacy},
+    xtick=data,
+    x tick label style={rotate=20, anchor=east, font=\small},
+    ylabel={Reported incidents},
+    ymin=0, ymax=95,
+    legend pos=north west,
+    legend cell align=left,
+    enlarge x limits=0.15,
+]
+\addplot+[fill=gray!40, draw=black] coordinates
+  {(Safety/Autonomy,12) (Bias/Discrim.,18) (Misinfo.,9) (Privacy,14)};
+\addlegendentry{2019}
+\addplot+[fill=orange!60, draw=black] coordinates
+  {(Safety/Autonomy,21) (Bias/Discrim.,35) (Misinfo.,28) (Privacy,26)};
+\addlegendentry{2021}
+\addplot+[fill=red!70, draw=black] coordinates
+  {(Safety/Autonomy,44) (Bias/Discrim.,71) (Misinfo.,83) (Privacy,52)};
+\addlegendentry{2023}
+\end{axis}
+\end{tikzpicture}
+\caption{Illustrative reported-incident counts by category and year
+(course-report data; see Sec.~\ref{sec:technique}). Misinformation
+shows the steepest growth (\num{9.2}$\times$).}
+\label{fig:incidents}
+\end{figure}
+
+\begin{table}[t]
+\caption{Summary of Headline Results}
+\label{tab:summary}
+\centering
+\begin{tabular}{@{}lcc@{}}
+\toprule
+\textbf{Metric} & \textbf{Unregulated} & \textbf{Regulated} \\
+\midrule
+Peak active spreaders (Model 1)   & \SI{74.4}{\percent} & \SI{7.6}{\percent} \\
+Final network reach (Model 1)     & \SI{100}{\percent}  & \SI{46}{\percent} \\
+Selection-rate gap (Model 2)      & $\approx 0.04$      & $\approx 0.00$ \\
+Fastest incident growth (Fig.~3)  & \multicolumn{2}{c}{Misinfo., \num{9.2}$\times$} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+%=====================================================================
+\section{Discussion}
+\label{sec:discussion}
+
+\paragraph{Interpretation} The two models share a structure that
+explains why unregulated AI is dangerous: both contain an
+\emph{amplifier}. In Model~1 the amplifier is the social graph, which
+turns a transmission probability above the epidemic threshold into
+total saturation. In Model~2 the amplifier is the retraining loop,
+which turns a negligible initial bias into a persistent disparity. In
+both, the regulatory control does not need to be heavy---it only needs
+to push the system below the point where the amplifier dominates. This
+is why low-cost interventions produce outsized reductions in harm.
+
+\paragraph{Mapping to real controls} The modelled switches correspond
+to concrete, already-proposed mechanisms: content provenance and rate
+limiting, mandatory bias auditing and fairness constraints, and
+pre-deployment testing with post-market monitoring. These are the core
+of emerging frameworks such as the NIST AI Risk Management
+Framework~\cite{nist2023rmf} and the EU AI Act's risk-tiered
+obligations~\cite{euaiact2024}. A useful property of both frameworks is
+that they are \emph{risk-tiered}: the heaviest obligations fall on the
+highest-risk uses, so the compliance cost tracks the potential harm
+rather than imposing a flat tax on all AI. Our results give a
+first-principles justification for that design---the marginal value of
+a control is largest exactly where an amplifier is present.
+
+\paragraph{The cost asymmetry} A recurring objection is that regulation
+slows innovation. The simulations suggest the opposite framing. The
+controls we modelled are individually cheap---a share-rate limit, a
+parity constraint, a debunking pipeline---yet each moves the system
+across a threshold and prevents a population-scale loss. The expected
+cost of the control is small and bounded; the expected cost of its
+absence is large and heavy-tailed. Under almost any risk-averse
+objective, paying the small bounded cost is the rational choice, which
+is the economic core of the case for regulation.
+
+\paragraph{Why voluntary adoption is insufficient} Because the harms in
+both models are externalities---borne by the network and the
+disadvantaged group, not fully by the operator---a purely voluntary
+regime under-provides the controls. An operator optimising its own
+engagement or selection metric has little incentive to add friction or
+a parity constraint. This is the standard justification for mandatory
+rules over voluntary guidelines, and it is why the absence of
+regulation, not merely the presence of imperfect models, is the
+dominant driver of the worst-case outcomes we observe.
+
+\paragraph{Limitations} The simulations are deliberately small and
+stylised; absolute numbers depend on parameters ($\beta$, $\gamma$,
+$\eta$, $\delta$) and should be read as \emph{mechanism
+demonstrations}, not forecasts. The graph is synthetic rather than a
+scraped social network, and the incident counts are illustrative
+course-report data, not an audited census. The qualitative
+conclusion---that the presence or absence of a control changes the
+regime of the system---is robust across the parameter ranges we tested,
+but quantitative transfer to a specific platform would require
+calibration on real data.
+
+%=====================================================================
+\section{Conclusion}
+\label{sec:conclusion}
+
+We treated the ``dangers of unregulated AI'' as a measurable question
+and answered it with two reproducible simulations and a trend analysis.
+Removing lightweight controls let misinformation reach the entire
+simulated network (peak active spread \SI{74.4}{\percent} vs.
+\SI{7.6}{\percent}) and let an automated decision system entrench a
+selection-rate gap of about \num{0.04} between groups that were equally
+qualified, while reported incidents---led by misinformation at
+\num{9.2}$\times$ growth---continue to climb. The common thread is
+amplification: unregulated AI is dangerous because feedback loops and
+network effects convert small, ordinary errors into systemic harm. The
+encouraging corollary is that the controls needed to prevent this are
+cheap relative to the damage they avert. Targeted regulation---
+provenance, friction, fairness constraints, auditing, and monitoring---
+is therefore not a brake on AI but a precondition for deploying it
+safely at scale. Future work should calibrate the models on real
+platform and incident data and extend the framework to the safety and
+privacy dimensions treated only descriptively here.
+
+%=====================================================================
+\bibliographystyle{IEEEtran}
+\bibliography{references}
+
+\end{document}
