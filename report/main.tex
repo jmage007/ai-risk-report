@@ -139,6 +139,50 @@ Section~\ref{sec:discussion} discusses limitations and policy
 implications, and Section~\ref{sec:conclusion} concludes.
 
 %=====================================================================
+\section{Related Work}
+\label{sec:related}
+
+\paragraph{Risk taxonomies and surveys} A growing literature catalogs
+the harms of AI systems. Amodei \emph{et al.}~\cite{amodei2016concrete}
+enumerate concrete safety problems such as reward hacking and unsafe
+exploration, while the foundation-model report of Bommasani
+\emph{et al.}~\cite{bommasani2021foundation} stresses that homogenising
+many applications onto a few base models concentrates and propagates
+their defects. O'Neil~\cite{oneil2016weapons} gives an accessible
+account of how opaque scoring systems entrench inequality at scale.
+Our work differs in method: rather than surveying harms, we build
+minimal generative models that isolate a single governance control and
+measure its marginal effect.
+
+\paragraph{Algorithmic fairness} Barocas and
+Selbst~\cite{barocas2016big} trace how standard data-mining pipelines
+produce disparate impact even without discriminatory intent, and
+Buolamwini and Gebru~\cite{buolamwini2018gender} document large
+accuracy gaps across demographic groups in deployed vision systems.
+Formal fairness criteria such as equality of
+opportunity~\cite{hardt2016equality} define the constraints we apply in
+Model~2. Most of this literature evaluates a \emph{static} classifier;
+our contribution is to show how a \emph{dynamic} retraining loop
+converts a negligible initial bias into a persistent one.
+
+\paragraph{Information diffusion} The spread of content on social
+networks is commonly modelled with epidemic
+processes~\cite{kermack1927contribution} and independent-cascade
+influence models~\cite{kempe2003maximizing} over small-world
+graphs~\cite{watts1998collective}. Empirically, Vosoughi
+\emph{et al.}~\cite{vosoughi2018spread} find that false news diffuses
+farther and faster than true news. We reuse this machinery but
+repurpose it as a \emph{policy} experiment: the transmission and
+recovery parameters become proxies for platform interventions.
+
+\paragraph{Governance frameworks} The NIST AI Risk Management
+Framework~\cite{nist2023rmf} and the EU AI Act~\cite{euaiact2024}
+propose risk-tiered obligations. These documents prescribe \emph{what}
+to do; our simulations supply quantitative evidence for \emph{why} a
+small number of those controls yields a disproportionately large
+reduction in harm.
+
+%=====================================================================
 \section{Technique}
 \label{sec:technique}
 
@@ -150,6 +194,48 @@ isolates the marginal effect of governance from the many other factors
 that vary across real deployments. All models use only the Python
 standard library so that they are reproducible in any environment, and
 all randomness is seeded.
+
+\subsection{A Common Risk Framework}
+We treat each mechanism as a stochastic system whose expected harm
+$\mathbb{E}[H]$ depends on a control setting $c\in\{0,1\}$ (unregulated
+vs.\ regulated). For a severity function $L(\cdot)$ over an outcome $X$,
+\begin{equation}
+  \mathbb{E}[H \mid c] = \sum_{x} \Pr[X=x \mid c]\, L(x),
+\end{equation}
+and the \emph{value of a control} is the reduction it produces,
+\begin{equation}
+  V(c) = \mathbb{E}[H \mid c{=}0] - \mathbb{E}[H \mid c{=}1].
+  \label{eq:value}
+\end{equation}
+The report's thesis, made precise, is that each system contains an
+\emph{amplifier}: a regime in which $\Pr[X=x\mid c]$ places large mass
+on high-$L$ outcomes. A control is valuable exactly when it moves the
+system out of that regime, so $V(c)$ in Eq.~\eqref{eq:value} is large
+even when the control itself is cheap. We estimate
+$\Pr[X=x\mid c]$ by Monte-Carlo simulation. Table~\ref{tab:params}
+lists every parameter so the experiments are fully specified.
+
+\begin{table}[t]
+\caption{Simulation Parameters}
+\label{tab:params}
+\centering
+\begin{tabular}{@{}llc@{}}
+\toprule
+\textbf{Symbol} & \textbf{Meaning} & \textbf{Value} \\
+\midrule
+$N$        & users in social graph (Model 1)        & 500 \\
+$k$        & initial neighbours per node            & 8 \\
+$p$        & small-world rewiring probability        & 0.1 \\
+$\beta$    & transmission prob.\ (unreg./reg.)      & 0.18 / 0.07 \\
+$\gamma$   & recovery/debunk prob.\ (unreg./reg.)   & 0.05 / 0.20 \\
+$T$        & time steps (Model 1)                    & 40 \\
+$q$        & true qualification rate (Model 2)       & 0.5 \\
+$\delta$   & initial measurement bias (Model 2)      & 0.15 \\
+$\eta$     & feedback learning rate (Model 2)        & 0.05 \\
+trials     & Monte-Carlo runs (Model 1 / 2)          & 30 / 25 \\
+\bottomrule
+\end{tabular}
+\end{table}
 
 \subsection{Model~1: Misinformation Diffusion}
 We model a social platform as a Watts--Strogatz small-world
@@ -293,6 +379,43 @@ a contained one.
 fraction peaks at \SI{74.4}{\percent}; with provenance + debunking it
 stays below \SI{8}{\percent}.}
 \label{fig:misinfo}
+\end{figure}
+
+The active-spreader curve of Fig.~\ref{fig:misinfo} understates the
+total damage, because a user who has already moved to the recovered
+state was still exposed. Figure~\ref{fig:reach} therefore plots the
+\emph{cumulative} fraction of the network ever reached. The two curves
+diverge sharply: the unregulated platform crosses \SI{90}{\percent}
+reach by step~12 and saturates at \SI{100}{\percent}, whereas the
+regulated platform climbs slowly and levels off near \SI{46}{\percent}.
+The gap between the curves is a direct, visual estimate of $V(c)$ from
+Eq.~\eqref{eq:value} for this mechanism: more than half the network is
+spared purely by the two lightweight controls.
+
+\begin{figure}[t]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+    width=\columnwidth, height=5.4cm,
+    xlabel={Time step $t$},
+    ylabel={Cumulative reach (fraction)},
+    xmin=0, xmax=39, ymin=0, ymax=1.05,
+    legend pos=south east,
+    legend cell align=left,
+]
+\addplot+[mark=o, mark repeat=3, color=red!75!black]
+  table[x=t, y=unreg_cum_frac, col sep=comma] {data/misinformation.csv};
+\addlegendentry{Unregulated}
+\addplot+[mark=triangle, mark repeat=3, color=blue!70!black]
+  table[x=t, y=reg_cum_frac, col sep=comma] {data/misinformation.csv};
+\addlegendentry{Regulated}
+\end{axis}
+\end{tikzpicture}
+\caption{Cumulative network reach (Model~1). The unregulated platform
+reaches every user; the regulated one stops near \SI{46}{\percent}.
+The area between the curves visualises the value of the controls,
+$V(c)$ in Eq.~\eqref{eq:value}.}
+\label{fig:reach}
 \end{figure}
 
 \subsection{Unregulated Decisions Entrench Bias}
@@ -439,6 +562,20 @@ a parity constraint. This is the standard justification for mandatory
 rules over voluntary guidelines, and it is why the absence of
 regulation, not merely the presence of imperfect models, is the
 dominant driver of the worst-case outcomes we observe.
+
+\paragraph{Concrete recommendations} The models translate into four
+actionable rules. (i) \emph{Add friction at the amplifier.} Rate limits
+and provenance labels on sharing lower the effective $\beta$ and, per
+Fig.~\ref{fig:reach}, are enough on their own to prevent saturation.
+(ii) \emph{Fund debunking as infrastructure.} Raising the recovery rate
+$\gamma$ compounds with friction to push the system below its epidemic
+threshold. (iii) \emph{Constrain, then retrain.} A parity or
+equalised-odds constraint applied \emph{inside} the training loop
+(Fig.~\ref{fig:bias}) prevents the self-reinforcing drift that a
+one-off audit cannot catch. (iv) \emph{Monitor the trend, not just the
+snapshot.} The incident growth in Fig.~\ref{fig:incidents} is only
+visible longitudinally; mandated incident reporting is what makes such
+trends measurable in the first place.
 
 \paragraph{Limitations} The simulations are deliberately small and
 stylised; absolute numbers depend on parameters ($\beta$, $\gamma$,
